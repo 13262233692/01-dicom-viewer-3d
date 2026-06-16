@@ -388,11 +388,20 @@ int parseDicomStream(const unsigned char* data, int length, int width, int heigh
 #ifdef __EMSCRIPTEN__
 EMSCRIPTEN_KEEPALIVE
 #endif
+void freeResult() {
+    g_result.vertices.clear();
+    g_result.vertices.shrink_to_fit();
+    g_result.normals.clear();
+    g_result.normals.shrink_to_fit();
+}
+
+#ifdef __EMSCRIPTEN__
+EMSCRIPTEN_KEEPALIVE
+#endif
 int marchingCubes(float isoValue) {
     if (!g_volume.huData) return 0;
     
-    g_result.vertices.clear();
-    g_result.normals.clear();
+    freeResult();
     
     int w = g_volume.width;
     int h = g_volume.height;
@@ -552,6 +561,20 @@ EMSCRIPTEN_KEEPALIVE
 #endif
 int getNormalCount() {
     return g_result.normals.size();
+}
+
+#ifdef __EMSCRIPTEN__
+EMSCRIPTEN_KEEPALIVE
+#endif
+void freeVolume() {
+    if (g_volume.huData) {
+        delete[] g_volume.huData;
+        g_volume.huData = nullptr;
+    }
+    g_volume.width = 0;
+    g_volume.height = 0;
+    g_volume.depth = 0;
+    freeResult();
 }
 
 }

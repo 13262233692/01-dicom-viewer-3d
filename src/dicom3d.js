@@ -359,6 +359,8 @@ const Module = {
     _marchingCubes(isoValue) {
         if (!volumeData) return 0;
         
+        this._freeResult();
+        
         const w = volumeWidth;
         const h = volumeHeight;
         const d = volumeDepth;
@@ -490,6 +492,19 @@ const Module = {
     
     _getNormalCount() {
         return normals ? normals.length : 0;
+    },
+    
+    _freeResult() {
+        vertices = null;
+        normals = null;
+    },
+    
+    _freeVolume() {
+        volumeData = null;
+        volumeWidth = 0;
+        volumeHeight = 0;
+        volumeDepth = 0;
+        this._freeResult();
     },
     
     _malloc(size) {

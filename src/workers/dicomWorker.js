@@ -1,5 +1,11 @@
 let Module = null;
 let isWasmLoaded = false;
+let currentGeneration = 0;
+let cachedVolumeData = null;
+let cachedWidth = 0;
+let cachedHeight = 0;
+let cachedDepth = 0;
+let isComputing = false;
 
 async function loadWasm() {
     if (isWasmLoaded) return Module;
@@ -18,29 +24,50 @@ async function loadWasm() {
     }
 }
 
-function runMarchingCubes(volumeData, width, height, depth, isoValue) {
+function storeVolumeData(data, width, height, depth) {
+    cachedVolumeData = new Uint8Array(data);
+    cachedWidth = width;
+    cachedHeight = height;
+    cachedDepth = depth;
+}
+
+function runMarchingCubes(isoValue, generation) {
     if (!Module) {
         throw new Error('Module not loaded');
     }
     
-    const dataPtr = Module._malloc(volumeData.length);
+    if (!cachedVolumeData) {
+        throw new Error('No volume data cached');
+    }
+    
+    const dataPtr = Module._malloc(cachedVolumeData.length);
     
     if (dataPtr && dataPtr.buffer) {
         const view = new Uint8Array(dataPtr);
-        view.set(new Uint8Array(volumeData));
+        view.set(cachedVolumeData);
     }
     
     const voxelCount = Module._parseDicomStream(
-        dataPtr && dataPtr.buffer ? dataPtr.buffer : volumeData, 
-        volumeData.length, 
-        width, 
-        height, 
-        depth
+        dataPtr && dataPtr.buffer ? dataPtr.buffer : cachedVolumeData.buffer,
+        cachedVolumeData.length,
+        cachedWidth,
+        cachedHeight,
+        cachedDepth
     );
-    console.log(`Parsed ${voxelCount} voxels`);
+    
+    if (generation !== currentGeneration) {
+        Module._free(dataPtr);
+        Module._freeResult();
+        return null;
+    }
     
     const triangleCount = Module._marchingCubes(isoValue);
-    console.log(`Generated ${triangleCount} triangles`);
+    
+    if (generation !== currentGeneration) {
+        Module._free(dataPtr);
+        Module._freeResult();
+        return null;
+    }
     
     const vertexCount = Module._getVertexCount();
     const normalCount = Module._getNormalCount();
@@ -48,19 +75,20 @@ function runMarchingCubes(volumeData, width, height, depth, isoValue) {
     const verticesData = Module._getVertices();
     const normalsData = Module._getNormals();
     
-    let vertices, normals;
+    let verts, norms;
     
     if (verticesData && verticesData.buffer) {
-        vertices = new Float32Array(verticesData.buffer, verticesData.byteOffset, vertexCount);
-        normals = new Float32Array(normalsData.buffer, normalsData.byteOffset, normalCount);
+        verts = new Float32Array(verticesData.buffer, verticesData.byteOffset, vertexCount);
+        norms = new Float32Array(normalsData.buffer, normalsData.byteOffset, normalCount);
     } else {
-        vertices = verticesData;
-        normals = normalsData;
+        verts = verticesData;
+        norms = normalsData;
     }
     
-    const verticesCopy = new Float32Array(vertices);
-    const normalsCopy = new Float32Array(normals);
+    const verticesCopy = new Float32Array(verts);
+    const normalsCopy = new Float32Array(norms);
     
+    Module._freeResult();
     Module._free(dataPtr);
     
     return {
@@ -71,7 +99,7 @@ function runMarchingCubes(volumeData, width, height, depth, isoValue) {
 }
 
 self.onmessage = async function(e) {
-    const { type, data, width, height, depth, isoValue } = e.data;
+    const { type, data, width, height, depth, isoValue, generation } = e.data;
     
     switch (type) {
         case 'loadWasm':
@@ -82,26 +110,60 @@ self.onmessage = async function(e) {
             }
             break;
             
+        case 'cacheVolume':
+            try {
+                storeVolumeData(data, width, height, depth);
+                postMessage({ type: 'volumeCached' });
+            } catch (error) {
+                postMessage({ type: 'error', message: 'Failed to cache volume: ' + error.message });
+            }
+            break;
+            
         case 'processVolume':
             try {
                 if (!isWasmLoaded) {
                     await loadWasm();
                 }
                 
-                postMessage({ type: 'processingStarted' });
+                if (generation !== undefined) {
+                    currentGeneration = generation;
+                }
                 
-                const result = runMarchingCubes(data, width, height, depth, isoValue);
+                if (isComputing) {
+                    currentGeneration = generation;
+                    postMessage({ type: 'processingCancelled', generation });
+                    return;
+                }
+                
+                isComputing = true;
+                postMessage({ type: 'processingStarted', generation });
+                
+                const result = runMarchingCubes(isoValue, generation);
+                
+                isComputing = false;
+                
+                if (result === null) {
+                    postMessage({ type: 'processingCancelled', generation });
+                    return;
+                }
+                
+                if (generation !== currentGeneration) {
+                    postMessage({ type: 'processingCancelled', generation });
+                    return;
+                }
                 
                 postMessage({
                     type: 'processingComplete',
                     vertices: result.vertices.buffer,
                     normals: result.normals.buffer,
-                    triangleCount: result.triangleCount
+                    triangleCount: result.triangleCount,
+                    generation
                 }, [result.vertices.buffer, result.normals.buffer]);
                 
             } catch (error) {
+                isComputing = false;
                 console.error('Processing error:', error);
-                postMessage({ type: 'error', message: error.message });
+                postMessage({ type: 'error', message: error.message, generation });
             }
             break;
             

@@ -17,6 +17,10 @@ class DICOMViewer3D {
         this.isProcessing = false;
         this.volumeData = null;
         this.volumeMetadata = null;
+        this.generation = 0;
+        this.debounceTimer = null;
+        this.debounceDelay = 150;
+        this.volumeCachedInWorker = false;
         
         this.init();
     }
@@ -78,12 +82,17 @@ class DICOMViewer3D {
         this.worker = new Worker(new URL('./workers/dicomWorker.js', import.meta.url), { type: 'module' });
         
         this.worker.onmessage = (e) => {
-            const { type, message, vertices, normals, triangleCount } = e.data;
+            const { type, message, vertices, normals, triangleCount, generation } = e.data;
             
             switch (type) {
                 case 'wasmLoaded':
                     console.log('WASM module loaded successfully');
                     this.updateStatus('Module loaded. Ready to process.');
+                    break;
+                    
+                case 'volumeCached':
+                    this.volumeCachedInWorker = true;
+                    this.updateStatus('Volume data cached in worker.');
                     break;
                     
                 case 'processingStarted':
@@ -92,9 +101,16 @@ class DICOMViewer3D {
                     break;
                     
                 case 'processingComplete':
+                    if (generation !== this.generation) {
+                        break;
+                    }
                     this.isProcessing = false;
-                    this.updateStatus(`Processing complete. Generated ${triangleCount} triangles.`);
+                    this.updateStatus(`Processing complete. ${triangleCount} triangles.`);
                     this.createMesh(new Float32Array(vertices), new Float32Array(normals));
+                    break;
+                    
+                case 'processingCancelled':
+                    this.isProcessing = false;
                     break;
                     
                 case 'error':
@@ -166,8 +182,9 @@ class DICOMViewer3D {
         this.isoSlider.value = '100';
         this.isoSlider.style.width = '100%';
         this.isoSlider.style.marginBottom = '5px';
-        this.isoSlider.onchange = () => {
+        this.isoSlider.oninput = () => {
             this.isoValueDisplay.textContent = this.isoSlider.value;
+            this.debouncedProcessVolume();
         };
         controlsDiv.appendChild(this.isoSlider);
         
@@ -208,6 +225,16 @@ class DICOMViewer3D {
         this.container.appendChild(controlsDiv);
     }
     
+    debouncedProcessVolume() {
+        if (this.debounceTimer !== null) {
+            clearTimeout(this.debounceTimer);
+        }
+        this.debounceTimer = setTimeout(() => {
+            this.processVolume();
+            this.debounceTimer = null;
+        }, this.debounceDelay);
+    }
+    
     async loadVolumeData() {
         this.updateStatus('Loading volume data from server...');
         
@@ -227,6 +254,14 @@ class DICOMViewer3D {
             this.volumeMetadata.width = width;
             this.volumeMetadata.height = height;
             this.volumeMetadata.depth = depth;
+            
+            this.worker.postMessage({
+                type: 'cacheVolume',
+                data: this.volumeData.buffer.slice(0),
+                width,
+                height,
+                depth
+            }, [this.volumeData.buffer.slice(0)]);
             
             this.updateStatus(`Loaded volume: ${width}x${height}x${depth} voxels`);
             
@@ -252,26 +287,25 @@ class DICOMViewer3D {
     }
     
     processVolume() {
-        if (this.isProcessing) {
-            this.updateStatus('Already processing...');
-            return;
-        }
-        
         if (!this.volumeData) {
             this.updateStatus('No volume data loaded. Please load data first.');
             return;
         }
         
+        if (!this.volumeCachedInWorker) {
+            this.updateStatus('Volume data not yet cached in worker. Please wait...');
+            return;
+        }
+        
+        this.generation++;
+        
         const isoValue = parseFloat(this.isoSlider.value);
         
         this.worker.postMessage({
             type: 'processVolume',
-            data: this.volumeData.buffer,
-            width: this.volumeMetadata.width,
-            height: this.volumeMetadata.height,
-            depth: this.volumeMetadata.depth,
-            isoValue: isoValue
-        }, [this.volumeData.buffer]);
+            isoValue: isoValue,
+            generation: this.generation
+        });
     }
     
     createMesh(vertices, normals) {
@@ -279,6 +313,12 @@ class DICOMViewer3D {
             this.scene.remove(this.mesh);
             this.mesh.geometry.dispose();
             this.mesh.material.dispose();
+            this.mesh = null;
+        }
+        
+        if (vertices.length === 0 || normals.length === 0) {
+            this.updateStatus('No surface found at current threshold.');
+            return;
         }
         
         const geometry = new THREE.BufferGeometry();
@@ -335,6 +375,24 @@ class DICOMViewer3D {
         requestAnimationFrame(() => this.animate());
         this.controls.update();
         this.renderer.render(this.scene, this.camera);
+    }
+    
+    dispose() {
+        if (this.mesh) {
+            this.scene.remove(this.mesh);
+            this.mesh.geometry.dispose();
+            this.mesh.material.dispose();
+            this.mesh = null;
+        }
+        if (this.worker) {
+            this.worker.terminate();
+            this.worker = null;
+        }
+        if (this.debounceTimer !== null) {
+            clearTimeout(this.debounceTimer);
+            this.debounceTimer = null;
+        }
+        this.renderer.dispose();
     }
 }
 
