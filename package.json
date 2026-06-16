@@ -1,0 +1,29 @@
+{
+  "name": "01-dicom-viewer-3d",
+  "version": "1.0.0",
+  "description": "DICOM medical image 3D reconstruction system using Three.js and WebAssembly",
+  "main": "server/index.js",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "server": "node server/simple-server.js",
+    "start": "concurrently \"npm run server\" \"npm run dev\"",
+    "build:wasm": "emcc wasm/dicom3d.cpp -o public/dicom3d.js -s EXPORTED_FUNCTIONS=['_malloc','_free','_parseDicomStream','_getVertices','_getNormals','_getVertexCount','_getNormalCount','_marchingCubes'] -s EXPORTED_RUNTIME_METHODS=['ccall','cwrap'] -s ALLOW_MEMORY_GROWTH=1 -O3 -std=c++17",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "express": "^5.2.1",
+    "three": "^0.184.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.184.1",
+    "concurrently": "^9.2.1",
+    "vite": "^8.0.16"
+  }
+}

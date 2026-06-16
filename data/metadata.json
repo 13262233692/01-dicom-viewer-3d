@@ -1,0 +1,13 @@
+{
+  "sliceCount": 64,
+  "width": 64,
+  "height": 64,
+  "pixelSpacing": [
+    1,
+    1,
+    1
+  ],
+  "bitsAllocated": 16,
+  "samplesPerPixel": 1,
+  "photometricInterpretation": "MONOCHROME2"
+}
