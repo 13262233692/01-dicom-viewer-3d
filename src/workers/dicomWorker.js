@@ -119,6 +119,63 @@ self.onmessage = async function(e) {
             }
             break;
             
+        case 'getHUVolume':
+            try {
+                if (!isWasmLoaded) {
+                    await loadWasm();
+                }
+                
+                if (!cachedVolumeData) {
+                    throw new Error('No volume data cached');
+                }
+                
+                const dataPtr = Module._malloc(cachedVolumeData.length);
+                if (dataPtr && dataPtr.buffer) {
+                    const view = new Uint8Array(dataPtr);
+                    view.set(cachedVolumeData);
+                }
+                
+                const bufferToUse = dataPtr && dataPtr.buffer ? dataPtr.buffer : cachedVolumeData.buffer;
+                Module._parseDicomStream(
+                    bufferToUse,
+                    cachedVolumeData.length,
+                    cachedWidth,
+                    cachedHeight,
+                    cachedDepth
+                );
+                
+                const huDataRaw = Module._getHUData();
+                const w = Module._getVolumeWidth();
+                const h = Module._getVolumeHeight();
+                const d = Module._getVolumeDepth();
+                
+                let huData;
+                const total = w * h * d;
+                if (huDataRaw && huDataRaw.buffer) {
+                    huData = new Float32Array(huDataRaw.buffer, huDataRaw.byteOffset, total);
+                } else {
+                    huData = huDataRaw;
+                }
+                
+                const huDataCopy = new Float32Array(huData);
+                
+                Module._freeVolume();
+                Module._free(dataPtr);
+                
+                postMessage({
+                    type: 'huVolumeReady',
+                    huData: huDataCopy.buffer,
+                    width: w,
+                    height: h,
+                    depth: d
+                }, [huDataCopy.buffer]);
+                
+            } catch (error) {
+                console.error('Failed to get HU volume:', error);
+                postMessage({ type: 'error', message: 'Failed to get HU volume: ' + error.message });
+            }
+            break;
+            
         case 'processVolume':
             try {
                 if (!isWasmLoaded) {

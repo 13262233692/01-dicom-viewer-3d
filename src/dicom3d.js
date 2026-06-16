@@ -494,6 +494,22 @@ const Module = {
         return normals ? normals.length : 0;
     },
     
+    _getHUData() {
+        return volumeData;
+    },
+    
+    _getVolumeWidth() {
+        return volumeWidth;
+    },
+    
+    _getVolumeHeight() {
+        return volumeHeight;
+    },
+    
+    _getVolumeDepth() {
+        return volumeDepth;
+    },
+    
     _freeResult() {
         vertices = null;
         normals = null;

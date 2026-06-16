@@ -566,6 +566,34 @@ int getNormalCount() {
 #ifdef __EMSCRIPTEN__
 EMSCRIPTEN_KEEPALIVE
 #endif
+float* getHUData() {
+    return g_volume.huData;
+}
+
+#ifdef __EMSCRIPTEN__
+EMSCRIPTEN_KEEPALIVE
+#endif
+int getVolumeWidth() {
+    return g_volume.width;
+}
+
+#ifdef __EMSCRIPTEN__
+EMSCRIPTEN_KEEPALIVE
+#endif
+int getVolumeHeight() {
+    return g_volume.height;
+}
+
+#ifdef __EMSCRIPTEN__
+EMSCRIPTEN_KEEPALIVE
+#endif
+int getVolumeDepth() {
+    return g_volume.depth;
+}
+
+#ifdef __EMSCRIPTEN__
+EMSCRIPTEN_KEEPALIVE
+#endif
 void freeVolume() {
     if (g_volume.huData) {
         delete[] g_volume.huData;
